@@ -1,6 +1,11 @@
+resource "digitalocean_tag" "proxy" {
+  name = "proxy-droplet"
+}
+
+# Attached by tag rather than droplet ID so it can exist before the droplet boots
 resource "digitalocean_firewall" "proxy" {
-  name        = "proxy-ssh-only"
-  droplet_ids = [digitalocean_droplet.proxy.id]
+  name = "proxy-ssh-only"
+  tags = [digitalocean_tag.proxy.id]
 
   # Only allow SSH inbound, from the caller's IP by default — all other ports/sources are blocked
   inbound_rule {

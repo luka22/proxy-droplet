@@ -25,3 +25,21 @@ variable "allowed_ssh_cidr" {
     error_message = "allowed_ssh_cidr must be a valid CIDR block, e.g. 203.0.113.7/32."
   }
 }
+
+# Generated fresh per session by create-droplet.sh and pinned client-side before the
+# first connection, so the SSH host key is never trusted on first use
+variable "host_key_private" {
+  description = "OpenSSH ed25519 private host key for the droplet"
+  type        = string
+  sensitive   = true
+}
+
+variable "host_key_public" {
+  description = "OpenSSH ed25519 public host key matching host_key_private"
+  type        = string
+
+  validation {
+    condition     = startswith(var.host_key_public, "ssh-ed25519 ")
+    error_message = "host_key_public must be an ssh-ed25519 public key."
+  }
+}

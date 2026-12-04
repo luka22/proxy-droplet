@@ -19,7 +19,7 @@ Spin up a disposable DigitalOcean SOCKS5 proxy in seconds. A single command prov
 
 - [Terraform](https://developer.hashicorp.com/terraform/install) ≥ 1.0
 - A [DigitalOcean](https://www.digitalocean.com/) account with:
-  - A [Personal Access Token](https://docs.digitalocean.com/reference/api/create-personal-access-token/) with read/write scope — this is `DO_PAT`
+  - A [Personal Access Token](https://docs.digitalocean.com/reference/api/create-personal-access-token/) — this is `DO_PAT`. Prefer **custom scopes** over full read/write: `droplet` (create, read, delete), `firewall` (create, read, update, delete), `tag` (create, read, delete), `ssh_key` (read), `image` (read), `regions` (read), `sizes` (read). Set an expiry date too, so a leaked token doesn't let someone control your whole account indefinitely
   - An SSH key [uploaded to your account](https://docs.digitalocean.com/platform/teams/how-to/upload-ssh-keys/) — its **name** in DigitalOcean is `DO_SSH_KEY`
 - The corresponding SSH **private key file** on your local machine — its **path** is `SSH_KEY_PATH`
 
@@ -60,8 +60,10 @@ Select a region when prompted. The script will provision the droplet, wait for S
 
 Point your browser's SOCKS5 proxy to `localhost:1337` (or whichever port you set).
 
-- **Firefox**: Settings → Network Settings → Manual proxy → SOCKS Host `127.0.0.1`, Port `1337`, SOCKS v5
+- **Firefox**: Settings → Network Settings → Manual proxy → SOCKS Host `127.0.0.1`, Port `1337`, SOCKS v5, and tick **Proxy DNS when using SOCKS v5**
 - **Chrome/macOS**: System Preferences → Network → Proxies → SOCKS Proxy → `127.0.0.1:1337`
+
+> **DNS leaks:** unless DNS goes through the proxy too, your local resolver (ISP, or Wi-Fi operator) still sees every hostname you visit. Firefox needs the checkbox above. Chrome resolves remotely when launched with `--proxy-server="socks5://127.0.0.1:1337"`. For other apps, check that they resolve hostnames through the proxy, or use `curl --socks5-hostname`.
 
 ### 5. Stop
 
@@ -100,8 +102,10 @@ To destroy manually (e.g. after an unexpected exit):
 ## Security notes
 
 - The droplet allows **SSH inbound only** (firewall blocks all other ports), and only from your detected public IP (the script aborts if detection fails — see below)
-- Password and keyboard-interactive auth are disabled and root is key-only, via an `sshd_config.d/00-hardening.conf` drop-in written by `cloud-init`
-- The SSH host key is pinned on first connect to protect against MITM attacks
+- The firewall is created before the droplet and attached by tag, so the droplet is never reachable from the internet without it
+- Password and keyboard-interactive auth are disabled, root is key-only, and agent forwarding is off, via an `sshd_config.d/00-hardening.conf` drop-in written by `cloud-init` before sshd first starts
+- The droplet's SSH host key is generated locally for each session and handed over via `cloud-init`, so it is pinned before the first connection (no trust-on-first-use window for a MITM). The key pair lives in a private temp dir that is deleted on exit; the private key also passes through Terraform state and droplet metadata, both destroyed with the droplet
+- The SOCKS port binds to `127.0.0.1` only, so other devices on your network can't use your tunnel
 - The droplet is billed only for the time it exists (typically a few minutes per session)
 
 ### SSH firewall restriction

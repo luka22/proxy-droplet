@@ -17,6 +17,11 @@ set -e
 SSH_KEY_PATH="${SSH_KEY_PATH:-$HOME/.ssh/id_ed25519}"
 SOCKS_PORT="${SOCKS_PORT:-1337}"
 
+if ! [[ "$SOCKS_PORT" =~ ^[0-9]+$ ]] || [ "$SOCKS_PORT" -lt 1 ] || [ "$SOCKS_PORT" -gt 65535 ]; then
+  echo "Error: SOCKS_PORT must be a port number (1-65535), got '$SOCKS_PORT'."
+  exit 1
+fi
+
 if [ -z "$DO_PAT" ]; then
   echo "Error: DO_PAT environment variable is not set."
   exit 1
@@ -46,7 +51,7 @@ cleanup() {
   trap - EXIT INT TERM
   echo ""
   echo "Destroying droplet..."
-  rm -f "$KNOWN_HOSTS_TMP"
+  rm -rf "$SESSION_DIR"
   "$SCRIPT_DIR/destroy-droplet.sh"
 }
 
@@ -82,13 +87,22 @@ else
   fi
 fi
 
-# Temp file to hold the pinned host key for this session
-KNOWN_HOSTS_TMP=$(mktemp)
+# Private temp dir for this session's host key pair and known_hosts file
+SESSION_DIR=$(mktemp -d)
+KNOWN_HOSTS_TMP="$SESSION_DIR/known_hosts"
 
 # From here on, any exit (error, Ctrl+C, tunnel drop) destroys the droplet
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+# Generate the droplet's SSH host key locally and hand it over via cloud-init, so the
+# host key is pinned before the first connection instead of trusted on first use
+ssh-keygen -q -t ed25519 -N "" -C "" -f "$SESSION_DIR/host_key"
+HOST_KEY_PUB=$(cut -d' ' -f1,2 "$SESSION_DIR/host_key.pub")
+export TF_VAR_host_key_public="$HOST_KEY_PUB"
+TF_VAR_host_key_private="$(cat "$SESSION_DIR/host_key")"
+export TF_VAR_host_key_private
 
 # Provision the droplet via Terraform
 terraform apply -auto-approve -var "region=$REGION" -var "allowed_ssh_cidr=$ALLOWED_SSH_CIDR"
@@ -102,12 +116,15 @@ if [ -n "$IP" ]; then
   echo "SSH: ssh -i $SSH_KEY_PATH root@$IP"
   echo ""
 
+  # Pin the pre-generated host key — every connection below verifies it strictly
+  echo "$IP $HOST_KEY_PUB" > "$KNOWN_HOSTS_TMP"
+
   # Wait for SSH to become available (droplet may not be ready immediately after provisioning)
   echo "Waiting for SSH to become available..."
   for i in $(seq 1 30); do
     if ssh -i "$SSH_KEY_PATH" \
-        -o StrictHostKeyChecking=no \
-        -o UserKnownHostsFile=/dev/null \
+        -o StrictHostKeyChecking=yes \
+        -o UserKnownHostsFile="$KNOWN_HOSTS_TMP" \
         -o ConnectTimeout=5 \
         -o BatchMode=yes \
         root@"$IP" true 2>/dev/null; then
@@ -121,10 +138,6 @@ if [ -n "$IP" ]; then
       exit 1
     fi
   done
-
-  # Pin the host key now that SSH is confirmed up — protects against MITM on all subsequent connections
-  echo "Pinning host key..."
-  ssh-keyscan -H "$IP" >> "$KNOWN_HOSTS_TMP" 2>/dev/null
 
   # Install and run fortune on the remote droplet (set SKIP_FORTUNE=1 to skip)
   if [ "${SKIP_FORTUNE:-0}" != "1" ]; then
@@ -154,8 +167,9 @@ EOF
   echo ""
 
   echo "Starting SOCKS tunnel on port $SOCKS_PORT... (Ctrl+C to stop and destroy droplet)"
-  # Open SOCKS5 tunnel: -D binds local port, -C enables compression, -N skips remote command
-  ssh -i "$SSH_KEY_PATH" -D "$SOCKS_PORT" -C -N \
+  # Open SOCKS5 tunnel: -D binds the local port (loopback only, so other machines on
+  # your network can't use it), -C enables compression, -N skips remote command
+  ssh -i "$SSH_KEY_PATH" -D "127.0.0.1:$SOCKS_PORT" -C -N \
     -o StrictHostKeyChecking=yes \
     -o UserKnownHostsFile="$KNOWN_HOSTS_TMP" \
     -o ServerAliveInterval=60 \
