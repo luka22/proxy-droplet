@@ -21,8 +21,7 @@ resource "digitalocean_droplet" "proxy" {
   # sshd uses the first value it reads and sshd_config includes sshd_config.d/*.conf
   # at the top, so a 00- drop-in takes precedence over both the main file and cloud-init's
   user_data = "#cloud-config\n${yamlencode({
-    ssh_deletekeys  = true
-    ssh_genkeytypes = []
+    ssh_deletekeys = true
     ssh_keys = {
       ed25519_private = "${trimspace(var.host_key_private)}\n"
       ed25519_public  = var.host_key_public
