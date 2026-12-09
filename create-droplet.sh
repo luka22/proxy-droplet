@@ -167,12 +167,47 @@ EOF
   echo ""
 
   echo "Starting SOCKS tunnel on port $SOCKS_PORT... (Ctrl+C to stop and destroy droplet)"
+
+  # Once the tunnel is up, confirm traffic really exits via the droplet
+  (
+    sleep 3
+    EXIT_IP=$(curl -fsS --max-time 10 --socks5-hostname "127.0.0.1:$SOCKS_PORT" https://api.ipify.org 2>/dev/null || true)
+    if [ "$EXIT_IP" = "$IP" ]; then
+      echo "Exit IP check: $EXIT_IP (droplet) ✓"
+    else
+      echo "Exit IP check: FAILED (got '${EXIT_IP:-no response}', expected $IP)"
+    fi
+  ) &
+
+  # LOG_LEVEL: connections (default) = one timestamped line per proxied connection,
+  # with the target host on failures; quiet = ssh errors only; debug = raw ssh -vv
+  case "${LOG_LEVEL:-connections}" in
+    quiet)       SSH_VERBOSITY=() ;;
+    debug)       SSH_VERBOSITY=(-vv) ;;
+    connections) SSH_VERBOSITY=(-vv) ;;
+    *) echo "Error: LOG_LEVEL must be quiet, connections or debug."; exit 1 ;;
+  esac
+
   # Open SOCKS5 tunnel: -D binds the local port (loopback only, so other machines on
   # your network can't use it), -C enables compression, -N skips remote command
-  ssh -i "$SSH_KEY_PATH" -D "127.0.0.1:$SOCKS_PORT" -C -N \
+  ssh "${SSH_VERBOSITY[@]}" -i "$SSH_KEY_PATH" -D "127.0.0.1:$SOCKS_PORT" -C -N \
     -o StrictHostKeyChecking=yes \
     -o UserKnownHostsFile="$KNOWN_HOSTS_TMP" \
     -o ServerAliveInterval=60 \
     -o ServerAliveCountMax=3 \
-    root@"$IP" || true
+    root@"$IP" 2>&1 | if [ "${LOG_LEVEL:-connections}" = "connections" ]; then
+      # ssh -vv logs the SOCKS target per channel; remember it so failures can name the host
+      perl -MPOSIX=strftime -ne '
+        BEGIN { $| = 1 }
+        my $t = strftime("%H:%M:%S", localtime);
+        if (/channel (\d+): dynamic request: socks\d host (\S+) port (\d+)/) {
+          $host{$1} = "$2:$3"; print "$t  ->  $2:$3\n";
+        } elsif (/channel (\d+): open failed: (.*)/) {
+          print "$t  XX  ", ($host{$1} // "channel $1"), "  ($2)\n";
+        } elsif (!/^debug\d: /) {
+          print "$t  $_";
+        }'
+    else
+      cat
+    fi || true
 fi
