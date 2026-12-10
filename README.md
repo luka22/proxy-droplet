@@ -84,6 +84,7 @@ To destroy manually (e.g. after an unexpected exit):
 | `SSH_KEY_PATH` | —        | `~/.ssh/id_ed25519`  | Path to the local SSH private key file           |
 | `SOCKS_PORT`   | —        | `1337`               | Local port to bind the SOCKS5 tunnel             |
 | `SKIP_FORTUNE` | —        | `0`                  | Set to `1` to skip the fortune install (~30s)    |
+| `LOG_LEVEL`    | —        | `connections`        | `connections`: one line per proxied connection, failures name the host; `quiet`: ssh errors only; `debug`: raw `ssh -vv` |
 | `ALLOWED_SSH_CIDR` | —    | detected IP `/32`    | CIDR allowed to SSH in; skips IP detection       |
 
 ## Available regions
