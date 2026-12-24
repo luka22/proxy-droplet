@@ -161,7 +161,7 @@ if [ -n "$IP" ]; then
 
   ┌─────────────────────────────────────────┐
   │   SOCKS5 TUNNEL ONLINE  :::  PORT 1337  │
-  │          >> STAY ANONYMOUS <<           │
+  │         >> CTRL+C TO DESTROY <<         │
   └─────────────────────────────────────────┘
 EOF
   echo ""
@@ -199,6 +199,7 @@ EOF
       # ssh -vv logs the SOCKS target per channel; remember it so failures can name the host
       perl -MPOSIX=strftime -ne '
         BEGIN { $| = 1 }
+        s/\r//g;  # ssh debug lines end in CRLF; a stray CR garbles the terminal output
         my $t = strftime("%H:%M:%S", localtime);
         if (/channel (\d+): dynamic request: socks\d host (\S+) port (\d+)/) {
           $host{$1} = "$2:$3"; print "$t  ->  $2:$3\n";
