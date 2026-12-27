@@ -115,6 +115,13 @@ To destroy manually (e.g. after an unexpected exit):
 
 Because the IP is captured once at `terraform apply` time, if your public IP changes mid-session (Wi-Fi drop, VPN toggle, carrier NAT reassignment) an already-open tunnel will likely keep working on its existing connection, but a fresh SSH connection would be blocked — you'd need to `destroy-droplet.sh` and re-run `create-droplet.sh` from the new IP.
 
+## Limitations
+
+- **Not anonymous:** websites see the droplet's IP instead of yours, but DigitalOcean can link that IP to your account. Logins, cookies and browser fingerprinting still identify you
+- **TCP only:** `ssh -D` doesn't carry UDP, so QUIC/HTTP3, most voice/video calls and other UDP traffic won't go through the proxy
+- **Per-app, no kill switch:** only apps configured to use the proxy go through it. Everything else on your machine uses your normal connection
+- **Not suited to BitTorrent:** DHT and UDP trackers don't work, peers can't connect to you, and a misconfigured client exposes your real IP. Use a VPN with a kill switch instead
+
 ## Cost
 
 Uses the smallest DigitalOcean droplet (`s-1vcpu-512mb-10gb`, ~$4/month). Since it's destroyed after each session, a typical 1-hour session costs less than a cent.
